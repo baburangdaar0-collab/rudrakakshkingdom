@@ -1,0 +1,8 @@
+{
+  "name": "rudraksha-kingdom-store",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Rudraksha Kingdom store: static page + Vercel serverless API + Upstash Redis",
+  "engines": { "node": ">=18" },
+  "scripts": { "dev": "node test/dev.js" }
+}

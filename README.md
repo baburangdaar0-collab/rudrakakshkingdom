@@ -2,12 +2,13 @@
 
 What you get
 - index.html            the store (shop, bracelets, cart, checkout, login, admin dashboard)
-- api/[...slug].js      the backend (Vercel serverless function)
-- lib/                  database + login helpers
+- api/[...slug].js      the whole backend in ONE file (Vercel serverless function)
 - Database              Upstash Redis (free plan is enough to start)
 
 ## 1. Deploy
-1. Create a GitHub repository and upload everything in this folder.
+1. Create a GitHub repository and upload everything in this folder. Make sure the `api` FOLDER is uploaded
+   (on GitHub use Add file > Upload files and drag the whole `api` folder, or use Add file > Create new file,
+   type `api/[...slug].js` as the name, and paste the code).
 2. On vercel.com: Add New > Project > import the repository.
    Framework Preset: Other. Leave Build Command and Output Directory empty. Deploy.
 

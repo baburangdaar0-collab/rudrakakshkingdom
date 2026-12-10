@@ -628,6 +628,7 @@ aside .rvw{margin-top:16px}
 .lgb{width:auto!important;padding:0 12px;border-radius:999px;font:500 .85rem var(--sans);gap:6px;display:flex!important;align-items:center}
 @media(max-width:700px){.lgb span{display:none}.lgb{padding:0 8px;width:44px!important}}
 .lt{padding:12px 0 8px!important}#lgbody h2{margin-bottom:4px}#lgbody p{color:#6B5A48;line-height:1.55}#lgbody a[data-cm]{color:#8A6A12}
+.nt.ok{border-left-color:#2f8a3c}.nt.bad{border-left-color:#c0392b;background:#fbe9e6}
 </style>
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"Organization","name":"RUDRAKSHA KINGDOM","legalName":"JYOTIRLINGA KENDRA OPC PVT LTD","description":"Wholesale and retail Nepali and Indonesian Rudraksha from 1 to 21 Mukhi, custom malas and bracelets.","contactPoint":[{"@type":"ContactPoint","telephone":"+91 9875309428","contactType":"customer service","areaServed":"IN"},{"@type":"ContactPoint","telephone":"+91 8910706841","contactType":"customer service","areaServed":"IN"},{"@type":"ContactPoint","telephone":"+977 9703076683","contactType":"customer service","areaServed":"NP"}]}</script>
 </head>
@@ -684,6 +685,12 @@ aside .rvw{margin-top:16px}
   <span class="orn">✦ ✦ ✦</span><h2>Rudraksha Bracelets</h2><p class="sub">Natural Rudraksha bracelets for daily wear and gifting, finished with a magnetic lock that is easy to put on and take off.</p>
   <div class="mg" id="bg"></div>
   <p style="margin-top:22px"><a class="btn o2" href="#cat-bracelets">View all bracelets</a></p>
+</section>
+
+<section id="newin" class="rv" style="display:none">
+  <span class="orn">✦ ✦ ✦</span><h2>New in the shop</h2><p class="sub">Fresh additions to the Rudraksha Kingdom collection.</p>
+  <div class="mg" id="ng"></div>
+  <p style="margin-top:22px"><a class="btn o2" href="#shop">View the full shop</a></p>
 </section>
 
 <section id="beads" class="rv">
@@ -1233,7 +1240,7 @@ function renderQ(){
   box.innerHTML='<h3>Our suggestions for you</h3><p class="sub">Based on what you told us. Traditionally associated, not guaranteed.</p>'+(Z.a.e==="new"?'<p class="qn">The 5 Mukhi is the most widely available, so it is an easy first bead.</p>':'')+'<div class="qres">'+cards+'</div><p><a class="btn" target="_blank" rel="noopener" href="'+wa(msg)+'">Send my answers on WhatsApp</a> <button type="button" class="btn o2" id="qrestart">Start again</button></p>';
 }
 function theme(id,cls){var e=$(id);if(!e)return;if(e.classList.contains("band")||e.classList.contains("dark")||e.tagName==="FOOTER"){e.classList.add(cls);return}var w=document.createElement("div");w.className=cls;e.parentNode.insertBefore(w,e);w.appendChild(e)}
-function applyThemes(){[["reel","t-burg"],["about","t-ivory"],["mukhi","t-burg"],["bracelets","t-esp"],["beads","t-ivory"],["collections","t-esp"],["blogteaser","t-ivory"],["guide","t-burg"],["designer","t-burg"],["wholesale","t-esp"],["policies","t-ivory"],["contact","t-ivory"]].forEach(function(x){theme(x[0],x[1])})}
+function applyThemes(){[["reel","t-burg"],["about","t-ivory"],["mukhi","t-burg"],["bracelets","t-esp"],["newin","t-burg"],["beads","t-ivory"],["collections","t-esp"],["blogteaser","t-ivory"],["guide","t-burg"],["designer","t-burg"],["wholesale","t-esp"],["policies","t-ivory"],["contact","t-ivory"]].forEach(function(x){theme(x[0],x[1])})}
 
 /* ---------- routing ---------- */
 
@@ -1490,6 +1497,7 @@ ITEMS.push({s:SLB,t:"bracelet",n:"Rudraksha Bracelet with Magnetic Lock",m:"Natu
 ITEMBY[SLB]=ITEMS[ITEMS.length-1];
 var DEF={};DEF["item-"+SLB]={badge:"Magnetic Lock",
  desc:"This Rudraksha bracelet pairs natural Rudraksha beads with gold-tone spacer beads on a comfortable, lightweight band. The magnetic lock makes it easy to put on and take off, so it suits daily wear, and it makes a thoughtful gift for family and friends who follow the Shiva tradition. Rudraksha beads are natural seeds, so colour, texture and size vary slightly from piece to piece."};
+function renderNew(){var g=$("ng"),sec=$("newin");if(!g)return;var L=list(false).filter(function(e){return !e.isBase&&e.type!=="bracelet"});g.innerHTML=L.map(scard).join("");sec.style.display=L.length?"":"none"}
 function renderBr(){var g=$("bg");if(g)g.innerHTML=list(false).filter(function(e){return e.type==="bracelet"}).map(scard).join("")}
 function galFix(s){
   var it=item("item-"+s),im=it&&it.x&&it.x.imgs&&it.x.imgs.length?it.x.imgs:ITGAL[s],pg=document.querySelector("#prod .pg>.pimg");if(!im||!pg)return;
@@ -1524,7 +1532,7 @@ function refresh(){
   if($("mg"))renderMukhiGrid();
   if($("sq")&&$("sgr"))$("sq").dispatchEvent(new Event("input"));
   if($("admov").classList.contains("on"))drawAdmin();
-  renderBr();rerender();
+  renderBr();renderNew();rerender();
 }
 
 /* ---- cart ---- */
@@ -1583,6 +1591,9 @@ function drawAdmin(){
   if(!admin)return;
   var O=Object.keys(ODOCS).map(function(k){return ODOCS[k]}).sort(function(a,b){return b.ts-a.ts}),cn=O.filter(function(o){return o.status==="New"}).length,rev=O.filter(function(o){return o.status!=="Cancelled"}).reduce(function(t,o){return t+(o.total||0)},0);
   var h='<div class="ah"><h2>Admin dashboard · Rudraksha Kingdom</h2>'+(window.RK_API?'<span><button class="sm" data-lo>Log out</button></span>':window.RK_SA?'<span><button class="sm" data-dl>Download catalog.json</button> <button class="sm" data-dd>Discard draft</button> <button class="sm" data-lo>Log out</button></span>':'')+'<button class="x" data-close aria-label="Close">×</button></div><div class="tabs">'+(window.RK_SA&&!window.RK_API?'':'<button data-tab="o" aria-pressed="'+(AT.tab==="o")+'">Orders'+(cn?' ('+cn+' new)':'')+'</button>')+'<button data-tab="p" aria-pressed="'+(AT.tab==="p")+'">Products</button></div><div class="ab">';
+  if(window.RK_API)h+=window.RKCFG&&window.RKCFG.db?'<div class="nt ok">Connected to the live database. Products you save show to every visitor.</div>':'<div class="nt bad">The database is not connected, so nothing can be saved. In Vercel, add the Upstash Redis database to this project and the settings in the README, then redeploy.</div>';
+  if(!window.RK_SA)h+='<div class="nt">On claude.ai, only people signed in to Claude see your product changes. For a fully public store, deploy the Vercel version with the database.</div>';
+  if(window.RK_SA&&!window.RK_API)h+='<div class="nt bad">The backend (/api) is NOT running on this site, so changes are saved only in this browser and customers will not see them. Check that the api folder was deployed, then redeploy.</div>';
   if(window.RK_SA&&!window.RK_API)h+='<div class="nt">Hosted mode: your changes are saved in this browser as a draft. To publish them to customers, click <b>Download catalog.json</b> and upload that file next to this page on your hosting, replacing the old one. Orders arrive on WhatsApp.</div>';
   if(!db)h+='<div class="nt">The database is unavailable in this session, so changes and orders cannot be saved or shown.</div>';
   if(!window.RK_SA||window.RK_API)h+='<div class="sts"><div class="st"><b>'+cn+'</b><span>New orders</span></div><div class="st"><b>'+O.length+'</b><span>Total orders</span></div><div class="st"><b>'+inr(rev)+'</b><span>Order value (excl. cancelled)</span></div><div class="st"><b>'+list(false).length+'</b><span>Products live</span></div></div>';
@@ -1607,10 +1618,14 @@ function drawLogin(){
   $("lgbody").innerHTML='<h2>Login</h2><div class="tabs lt"><button type="button" data-lt="c" aria-pressed="'+(LG==="c")+'">Customer login</button><button type="button" data-lt="a" aria-pressed="'+(LG==="a")+'">Admin login</button></div><div id="lgb"></div>';
   $("lgb").innerHTML=LG==="a"?adminPane():custPane();if(LG!=="a")drawGoogle();
 }
+function bkStatus(){
+  if(window.RK_API)return window.RKCFG&&window.RKCFG.db?'<p class="fine" style="color:#2f8a3c">✓ Connected to the live database.</p>':'<p class="fine" style="color:#c0392b">✗ Backend found, but the database is not connected. Add the Upstash Redis database in Vercel and redeploy.</p>';
+  return '<p class="fine" style="color:#c0392b">✗ Backend not found on this site. Changes made in the admin panel are saved only in this browser, so customers will not see them. Upload the api folder to GitHub and redeploy.</p>';
+}
 function adminPane(){
   if(admin)return '<p>You are signed in as admin.</p><button type="button" class="btn" data-openadm>Open admin dashboard</button>'+(window.RK_SA?'<p style="margin-top:12px"><button type="button" class="sm" data-lo>Log out</button></p>':'');
   if(!window.RK_SA)return '<p class="fine">The admin dashboard opens only for the store owner, signed in to Claude with their email and password.</p><a class="btn" target="_blank" rel="noopener" href="https://claude.ai/artifact/A9MoqNG2g39cnxZ7JhXipW">Sign in with Claude</a>';
-  return '<p class="fine">For the store owner only. Enter your Login ID and password.</p><form id="adlog" class="fg"><label>Login ID<input name="em" type="text" required autocomplete="username" autocapitalize="none" spellcheck="false"></label><label>Password<input name="pw" type="password" required autocomplete="current-password"></label><p id="lgmsg" style="color:#a8683c;margin:0"></p><button class="btn" type="submit">Admin sign in</button></form>';
+  return '<p class="fine">For the store owner only. Enter your Login ID and password.</p>'+bkStatus()+'<form id="adlog" class="fg"><label>Login ID<input name="em" type="text" required autocomplete="username" autocapitalize="none" spellcheck="false"></label><label>Password<input name="pw" type="password" required autocomplete="current-password"></label><p id="lgmsg" style="color:#a8683c;margin:0"></p><button class="btn" type="submit">Admin sign in</button></form>';
 }
 function custPane(){
   if(!window.RK_SA)return window.__me?'<p>Signed in as <b>'+E(window.__me)+'</b>. You can write reviews, and your orders are recorded with the store.</p>':'<p class="fine">Sign in to write reviews and have your orders recorded with the store.</p><a class="btn" target="_blank" rel="noopener" href="https://claude.ai/artifact/A9MoqNG2g39cnxZ7JhXipW">Sign in with Claude</a>';
@@ -1666,7 +1681,7 @@ function editForm(id){
     ev.preventDefault();if(!db){toast("Cannot save: no database session");return}
     var f=this,nid=id||"c"+Date.now().toString(36),im=pend.slice();
     var o={name:f.name.value.trim(),type:f.type.value,badge:f.badge.value.trim(),price:num(f.price.value),mrp:num(f.mrp.value),stock:num(f.stock.value),origin:f.origin.value.trim(),offer:f.offer.value.trim(),offerDaily:f.odaily.checked,desc:f.desc.value.trim(),combo:f.combo.checked,items:f.items.value.trim(),packs:f.packs.value.trim(),addon:f.addon.value.trim(),faq:f.faq.value.trim(),hidden:!f.vis.checked,deleted:false,imgs:im,img:im[0]||""};
-    try{await db.collection("products").doc(nid).set(o);toast("Product saved");$("admform").classList.remove("on")}catch(x){toast("Save failed: "+(x&&x.message||"not allowed"))}
+    try{await db.collection("products").doc(nid).set(o);toast(window.RK_SA&&!window.RK_API?"Saved in THIS browser only. The backend is not connected, so visitors will not see it.":"Product saved");$("admform").classList.remove("on")}catch(x){toast("Save failed: "+(x&&x.message||"not allowed"))}
   });
 }
 async function delProduct(id){
@@ -1821,7 +1836,7 @@ while(w.firstChild)document.body.appendChild(w.firstChild);
 /* the product form lives inside #admform's .mod */
 var af=$("admform");af.innerHTML="";var fm=document.createElement("div");fm.className="mod";af.appendChild(fm);
 Object.defineProperty(af,"innerHTML",{set:function(v){fm.innerHTML=v},get:function(){return fm.innerHTML}});
-badge();renderBr();if(window.RK_SA){var cc=custGet();if(cc)setLg(cc.n)}
+badge();renderBr();renderNew();if(window.RK_SA){var cc=custGet();if(cc)setLg(cc.n)}
 if(admin)$("lgtx").textContent="Admin";
 
 (async function(){

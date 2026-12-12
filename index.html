@@ -1593,15 +1593,37 @@ function openCart(){drawCart();openOv("cartov")}
 function checkout(){
   var L=lines();if(!L.length)return;closeOv();
   $("ckbody").innerHTML='<h2>Checkout</h2><div class="sum" style="margin-top:12px">'+L.map(function(l){return '<div><span>'+l.q+' × '+E(l.e.name)+'</span><span>'+inr(l.e.pp*l.q)+'</span></div>'}).join("")+'<div style="border-top:1px solid #D9C9A3;margin-top:6px;padding-top:6px"><b>Total</b><b>'+inr(total())+'</b></div></div>'+
-  '<form id="ckf" class="fg"><label>Full name<input name="name" required autocomplete="name"></label><div class="two"><label>Phone (10 digits)<input name="phone" required pattern="[0-9]{10}" inputmode="numeric" autocomplete="tel"></label><label>Email (optional)<input name="email" type="email" autocomplete="email"></label></div><label>Address<textarea name="addr" rows="2" required autocomplete="street-address"></textarea></label><div class="two"><label>City<input name="city" required></label><label>PIN code<input name="pin" required pattern="[0-9]{6}" inputmode="numeric"></label></div><label>Payment<select name="pay"><option>Cash on delivery</option><option>UPI (details sent on WhatsApp)</option><option>Bank transfer (details sent on WhatsApp)</option></select></label><label>Note (optional)<textarea name="note" rows="2"></textarea></label><p class="fine">Shipping charges and any taxes are confirmed with you on WhatsApp before dispatch.</p><button class="btn" type="submit">Place order</button></form>';
+  '<form id="ckf" class="fg"><label>Full name<input name="name" required autocomplete="name"></label><div class="two"><label>Phone (10 digits)<input name="phone" required pattern="[0-9]{10}" inputmode="numeric" autocomplete="tel"></label><label>Email (optional)<input name="email" type="email" autocomplete="email"></label></div><label>Address<textarea name="addr" rows="2" required autocomplete="street-address"></textarea></label><div class="two"><label>City<input name="city" required></label><label>PIN code<input name="pin" required pattern="[0-9]{6}" inputmode="numeric"></label></div><label>Payment<select name="pay">'+(window.RK_API&&window.RKCFG&&window.RKCFG.razorpay?'<option>Pay online (UPI, cards, netbanking)</option>':'')+'<option>Cash on delivery</option><option>UPI (details sent on WhatsApp)</option><option>Bank transfer (details sent on WhatsApp)</option></select></label><label>Note (optional)<textarea name="note" rows="2"></textarea></label><p class="fine">Shipping charges and any taxes are confirmed with you on WhatsApp before dispatch.</p><button class="btn" type="submit">Place order</button></form>';
   openOv("ckov");
   $("ckf").addEventListener("submit",function(ev){ev.preventDefault();place(this)});
   var cu=custGet();if(cu){var ff=$("ckf");ff.name.value=cu.n||"";ff.email.value=cu.e||""}
+}
+function loadRzp(){return new Promise(function(res,rej){if(window.Razorpay)return res();var sc=document.createElement("script");sc.src="https://checkout.razorpay.com/v1/checkout.js";sc.onload=function(){res()};sc.onerror=function(){rej(new Error("Could not load the payment window. Check your internet connection."))};document.head.appendChild(sc)})}
+async function payOnline(o,c,msg){
+  var btn=document.querySelector("#ckf button[type=submit]");if(btn){btn.disabled=true;btn.textContent="Starting payment…"}
+  var back=function(){if(btn){btn.disabled=false;btn.textContent="Place order"}};
+  try{
+    var j=await RKJ("/order",{body:{items:o.items,customer:o.customer,pay:c.pay}});
+    if(!j.rzp)throw new Error("Online payment is not available right now");
+    await loadRzp();
+    var rz=new Razorpay({key:j.rzp.keyId,amount:j.rzp.amount,currency:"INR",name:"Rudraksha Kingdom",description:"Order "+j.id,order_id:j.rzp.orderId,
+      prefill:{name:c.name,email:c.email||"",contact:c.phone},notes:{order:j.id},theme:{color:"#8A6A12"},
+      handler:function(r){
+        RKJ("/pay/verify",{body:{id:j.id,razorpay_order_id:r.razorpay_order_id,razorpay_payment_id:r.razorpay_payment_id,razorpay_signature:r.razorpay_signature}}).then(function(){
+          CART={};save();badge();
+          $("ckbody").innerHTML='<div class="ok"><div class="tick">✓</div><h2>Payment received</h2><p>Thank you, '+E(c.name)+'. Order <b>'+j.id+'</b> is confirmed and paid. We will message you on WhatsApp with shipping details.</p><a class="btn" href="'+wa(msg.replace("Payment: "+c.pay,"Payment: PAID online ("+r.razorpay_payment_id+")"))+'" target="_blank" rel="noopener">Send order details on WhatsApp</a><p class="fine" style="margin-top:12px">Total '+inr(j.total)+' · Paid online</p></div>';
+        }).catch(function(e){toast(e.message);$("ckbody").innerHTML='<div class="ok"><h2>We could not confirm your payment</h2><p>If money was deducted, please do not pay again. Send us your order id <b>'+j.id+'</b> and payment id <b>'+E(r.razorpay_payment_id)+'</b> on WhatsApp and we will confirm it.</p><a class="btn" href="'+wa("Payment check for order "+j.id+", payment id "+r.razorpay_payment_id)+'" target="_blank" rel="noopener">Message us on WhatsApp</a></div>'});
+      },
+      modal:{ondismiss:function(){toast("Payment cancelled. Your cart is still here.");back()}}});
+    rz.on("payment.failed",function(r){toast((r.error&&r.error.description)||"Payment failed. Please try again.")});
+    rz.open();
+  }catch(e){toast(e.message||"Could not start payment");back()}
 }
 function place(f){
   var L=lines(),fd=new FormData(f),c={};fd.forEach(function(v,k){c[k]=String(v).trim()});
   var id="RK"+Date.now().toString(36).toUpperCase().slice(-6),o={id:id,ts:Date.now(),status:"New",total:total(),pay:c.pay,customer:{name:c.name,phone:c.phone,email:c.email||"",addr:c.addr,city:c.city,pin:c.pin,note:c.note||""},items:L.map(function(l){return{id:l.e.id,name:l.e.name,qty:l.q,price:l.e.pp}})};
   var msg="New order "+id+"\n"+o.items.map(function(i){return i.qty+" x "+i.name+" ("+inr(i.price)+")"}).join("\n")+"\nTotal: "+inr(o.total)+"\nPayment: "+o.pay+"\n\nName: "+c.name+"\nPhone: "+c.phone+"\nAddress: "+c.addr+", "+c.city+" - "+c.pin+(c.note?"\nNote: "+c.note:"");
+  if(window.RK_API&&/^Pay online/.test(c.pay)){payOnline(o,c,msg);return}
   CART={};save();badge();
   (async function(){var ok=false;try{if(window.RK_API){var rr=await fetch("/api/order",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify(o)});ok=rr.ok;if(!ok){var ej=await rr.json().catch(function(){return {}});if(ej.error)toast(ej.error)}}else{var me=await (await claude.use("user")).me();if(db&&me&&me.id){await db.collection("orders").doc(me.id).set({list:((ORAW[me.id]||{}).list||[]).concat([o])});ok=true}}}catch(x){}var v=$("osv");if(v)v.textContent=ok?"Your order is recorded with the store. ":"Please send it on WhatsApp to confirm. "})();
   $("ckbody").innerHTML='<div class="ok"><div class="tick">✓</div><h2>Order '+id+' placed</h2><p>Thank you, '+E(c.name)+'. Tap below to send your order details to us on WhatsApp so we can confirm availability, shipping and payment.</p><a class="btn" href="'+wa(msg)+'" target="_blank" rel="noopener">Send order on WhatsApp</a><p class="fine" style="margin-top:12px"><span id="osv"></span>Total '+inr(o.total)+' · '+E(o.pay)+'</p></div>';
@@ -1612,8 +1634,8 @@ function pillOf(e){return e.deleted?'<span class="pill2 d">Deleted</span>':e.hid
 function rebuildOrders(){
   ODOCS={};Object.keys(ORAW).forEach(function(u){((ORAW[u]||{}).list||[]).forEach(function(o){ODOCS[o.id]=Object.assign({},o,{u:u,status:(OST[o.id]&&OST[o.id].status)||o.status||"New"})})});
   var ids=Object.keys(ODOCS);
-  if(!rebuildOrders.init){rebuildOrders.init=1;ids.forEach(function(i){SEEN[i]=1})}
-  else if(admin)ids.forEach(function(i){if(!SEEN[i]){SEEN[i]=1;NEWC++;toast("New order "+i+" · "+inr(ODOCS[i].total))}});
+  if(!rebuildOrders.init){rebuildOrders.init=1;ids.forEach(function(i){if(ODOCS[i].status!=="Awaiting payment")SEEN[i]=1})}
+  else if(admin)ids.forEach(function(i){if(!SEEN[i]&&ODOCS[i].status!=="Awaiting payment"){SEEN[i]=1;NEWC++;toast("New order "+i+" · "+inr(ODOCS[i].total))}});
   if(admin&&$("lgtx"))$("lgtx").textContent="Admin"+(NEWC?" ("+NEWC+")":"")
   if($("admov").classList.contains("on"))drawAdmin();
 }
@@ -1633,9 +1655,9 @@ function drawAdmin(){
     h+='<div class="at"><input id="aq" placeholder="Search products" value="'+E(AT.q)+'"><button class="btn" data-edit="">+ Add product</button></div><table class="tbl"><tr><th></th><th>Product</th><th class="hm">Type</th><th>Price</th><th class="hm">Stock</th><th>Status</th><th></th></tr>'+
     L.map(function(e){return '<tr><td>'+(e.img?'<img src="'+E(e.img)+'" alt="">':'')+'</td><td>'+E(e.name)+'</td><td class="hm">'+E(e.type)+'</td><td>'+(e.pp?inr(e.pp):'<span class="pill2">Not set</span>')+'</td><td class="hm">'+(e.stock==null?'∞':e.stock)+'</td><td>'+pillOf(e)+'</td><td style="white-space:nowrap"><button class="sm" data-edit="'+E(e.id)+'">Edit</button> '+(e.deleted?'<button class="sm" data-restore="'+E(e.id)+'">Restore</button>':'<button class="sm red" data-del="'+E(e.id)+'">Delete</button>')+'</td></tr>'}).join("")+'</table>';
   }else{
-    var S=["All","New","Confirmed","Shipped","Delivered","Cancelled"],F=O.filter(function(o){return AT.f==="All"||o.status===AT.f});
+    var S=["All","New","Awaiting payment","Confirmed","Shipped","Delivered","Cancelled"],F=O.filter(function(o){return AT.f==="All"||o.status===AT.f});
     h+='<div class="chips">'+S.map(function(x){return '<button data-of="'+x+'" aria-pressed="'+(AT.f===x)+'">'+x+'</button>'}).join("")+'</div>';
-    h+=F.length?F.map(function(o){var c=o.customer||{},ph=String(c.phone||"").replace(/\D/g,"");return '<div class="oc"><div class="r"><b>'+E(o.id)+' · '+new Date(o.ts).toLocaleString("en-IN")+'</b><select data-st="'+E(o.id)+'">'+["New","Confirmed","Shipped","Delivered","Cancelled"].map(function(x){return '<option'+(o.status===x?' selected':'')+'>'+x+'</option>'}).join("")+'</select></div><div>'+(o.items||[]).map(function(i){return i.qty+' × '+E(i.name)}).join(' · ')+'</div><div><b>'+inr(o.total)+'</b> · '+E(o.pay)+'</div><div>'+E(c.name)+' · '+E(c.phone)+(c.email?' · '+E(c.email):'')+'<br>'+E(c.addr)+', '+E(c.city)+' - '+E(c.pin)+(c.note?'<br><i>'+E(c.note)+'</i>':'')+'</div><div><a class="sm" target="_blank" rel="noopener" href="https://wa.me/'+(ph.length===10?"91":"")+ph+'">WhatsApp customer</a></div></div>'}).join(""):'<p class="empty">No orders here yet. Orders from signed-in customers appear here as they are placed; every order is also sent to you on WhatsApp.</p>';
+    h+=F.length?F.map(function(o){var c=o.customer||{},ph=String(c.phone||"").replace(/\D/g,"");return '<div class="oc"><div class="r"><b>'+E(o.id)+' · '+new Date(o.ts).toLocaleString("en-IN")+'</b><select data-st="'+E(o.id)+'">'+["Awaiting payment","New","Confirmed","Shipped","Delivered","Cancelled"].map(function(x){return '<option'+(o.status===x?' selected':'')+'>'+x+'</option>'}).join("")+'</select></div><div>'+(o.items||[]).map(function(i){return i.qty+' × '+E(i.name)}).join(' · ')+'</div><div><b>'+inr(o.total)+'</b> · '+E(o.pay)+(o.payment&&o.payment.paid?' <span class="pill2" style="background:#d5ecd8">Paid ✓ '+E(o.payment.paymentId||"")+'</span>':o.payment?' <span class="pill2 d">Not paid yet</span>':'')+'</div><div>'+E(c.name)+' · '+E(c.phone)+(c.email?' · '+E(c.email):'')+'<br>'+E(c.addr)+', '+E(c.city)+' - '+E(c.pin)+(c.note?'<br><i>'+E(c.note)+'</i>':'')+'</div><div><a class="sm" target="_blank" rel="noopener" href="https://wa.me/'+(ph.length===10?"91":"")+ph+'">WhatsApp customer</a></div></div>'}).join(""):'<p class="empty">No orders here yet. Orders from signed-in customers appear here as they are placed; every order is also sent to you on WhatsApp.</p>';
   }
   $("admbody").innerHTML=h+'</div>';
   var a=$("aq");if(a)a.addEventListener("input",function(){AT.q=this.value;var p=this.selectionStart;drawAdmin();var n=$("aq");n.focus();n.setSelectionRange(p,p)});

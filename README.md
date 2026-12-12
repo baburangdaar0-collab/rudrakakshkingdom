@@ -38,6 +38,26 @@ Then redeploy: Deployments > latest > Redeploy.
 2. Add your site address (https://yourdomain.com) under Authorized JavaScript origins.
 3. Put the Client ID in GOOGLE_CLIENT_ID in Vercel and redeploy.
 
+## Razorpay online payments (UPI, cards, netbanking)
+1. Razorpay Dashboard > Settings > API Keys > Generate Key. Start with TEST mode keys (they begin with rzp_test_).
+2. In Vercel > Settings > Environment Variables add:
+   - RAZORPAY_KEY_ID      your Key Id
+   - RAZORPAY_KEY_SECRET  your Key Secret
+   Then redeploy. Checkout now shows "Pay online (UPI, cards, netbanking)" as the first payment option.
+3. Optional but recommended (marks the order paid even if the customer closes the browser after paying):
+   Razorpay Dashboard > Settings > Webhooks > Add new webhook
+   - URL: https://YOUR-SITE/api/pay/webhook
+   - Events: payment.captured and order.paid
+   - Secret: type any text (this store does not use it; it checks every payment directly with Razorpay).
+4. Test with Razorpay's test UPI id (success@razorpay) or test cards. When happy, switch to LIVE keys in Vercel and redeploy.
+5. In Razorpay: Settings > Payment Capture > Automatic, so paid orders are captured without manual work.
+
+How it works
+- The server recalculates the total from your catalogue, creates the Razorpay order, and the customer pays in Razorpay's window.
+- The server verifies Razorpay's signature before marking the order paid. Orders waiting for payment show as
+  "Awaiting payment" in Admin > Orders and become "New" with a green "Paid" badge once payment is verified.
+- Refunds are done from the Razorpay dashboard.
+
 ## Security notes
 - Passwords are checked on the server. The admin password lives only in Vercel settings, not in the page.
 - Admin and customer sessions use signed, HttpOnly cookies. Login attempts are rate limited.

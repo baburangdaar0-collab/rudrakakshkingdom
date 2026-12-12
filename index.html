@@ -1,6 +1,11 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+<script>(function(){var h=location.hostname.toLowerCase();if(/\.vercel\.app$/.test(h)&&!/[?&]preview=1/.test(location.search)){location.replace("https://www.rudrakshkingdom.in"+location.pathname+location.search+location.hash)}})();window.RK_SITE="https://www.rudrakshkingdom.in";</script>
+<link rel="canonical" href="https://www.rudrakshkingdom.in/">
+<meta property="og:url" content="https://www.rudrakshkingdom.in/">
+<meta property="og:site_name" content="Rudraksha Kingdom">
+
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Rudraksha Kingdom – Authentic Nepali &amp; Indonesian Rudraksha</title>
@@ -1075,7 +1080,7 @@ function upd(){
   h+='<text x="100" y="98" text-anchor="middle" font-size="11" fill="currentColor">'+n+' beads · '+d.mukhi+' Mukhi</text><text x="100" y="112" text-anchor="middle" font-size="9" fill="currentColor" opacity=".7">'+d.size+' · '+d.origin+'</text>';
   $("pv").innerHTML=h;
   $("req").href=wa("Hello, I’d like a quotation for a custom mala: "+dtxt(d));
-  $("sh").href="https://wa.me/?text="+encodeURIComponent("My Rudraksha Kingdom mala design: "+dtxt(d)+"\n"+location.href.split("#")[0]);
+  $("sh").href="https://wa.me/?text="+encodeURIComponent("My Rudraksha Kingdom mala design: "+dtxt(d)+"\n"+"https://www.rudrakshkingdom.in"+location.pathname);
 }
 ["o","m","n","bs","th","c","pd"].forEach(function(id){$(id).addEventListener("change",upd)});upd();
 $("sv").addEventListener("click",function(){try{var a=JSON.parse(localStorage.getItem("rk_designs")||"[]");a.push(Object.assign({t:Date.now()},dsg()));localStorage.setItem("rk_designs",JSON.stringify(a));$("svm").textContent="Saved on this device ("+a.length+" saved). Prototype: not linked to an account yet."}catch(e){$("svm").textContent="Saving is not available in this browser."}});
@@ -1459,6 +1464,7 @@ function sha(t){return sha256(unescape(encodeURIComponent(t)))}
     ostatus:function(){return Promise.resolve({})}
   };
   function pull(n){return puller[n]().then(function(d){var s=JSON.stringify(d),ch=snap[n]!==s;snap[n]=s;cache[n]=d;return ch})}
+  window.RKPULL=function(n){return pull(n).then(function(ch){if(ch)fire(n)})};
   function startPoll(){if(poll)return;poll=setInterval(function(){if(document.hidden)return;Object.keys(subs).forEach(function(n){pull(n).then(function(ch){if(ch)fire(n)}).catch(function(){})})},25000)}
   function write(n,id,d,merge){
     if(n==="products"){var doc=merge?Object.assign({},cache.products[id]||{},clone(d)):clone(d);return J("/product",{body:{id:id,doc:doc}}).then(function(){cache.products[id]=doc;snap.products=JSON.stringify(cache.products);fire("products")})}
@@ -1599,25 +1605,37 @@ function checkout(){
   var cu=custGet();if(cu){var ff=$("ckf");ff.name.value=cu.n||"";ff.email.value=cu.e||""}
 }
 function loadRzp(){return new Promise(function(res,rej){if(window.Razorpay)return res();var sc=document.createElement("script");sc.src="https://checkout.razorpay.com/v1/checkout.js";sc.onload=function(){res()};sc.onerror=function(){rej(new Error("Could not load the payment window. Check your internet connection."))};document.head.appendChild(sc)})}
+function paidScreen(id,total,c,msg,pid){
+  CART={};save();badge();sdel("localStorage","rk_pending");
+  $("ckbody").innerHTML='<div class="ok"><div class="tick">✓</div><h2>Payment received</h2><p>Thank you, '+E(c.name)+'. Order <b>'+id+'</b> is confirmed and paid. We will message you on WhatsApp with shipping details.</p><a class="btn" href="'+wa(msg.replace("Payment: "+c.pay,"Payment: PAID online"+(pid?" ("+pid+")":"")))+'" target="_blank" rel="noopener">Send order details on WhatsApp</a><p class="fine" style="margin-top:12px">Total '+inr(total)+' · Paid online</p></div>';
+}
 async function payOnline(o,c,msg){
   var btn=document.querySelector("#ckf button[type=submit]");if(btn){btn.disabled=true;btn.textContent="Starting payment…"}
   var back=function(){if(btn){btn.disabled=false;btn.textContent="Place order"}};
   try{
     var j=await RKJ("/order",{body:{items:o.items,customer:o.customer,pay:c.pay}});
     if(!j.rzp)throw new Error("Online payment is not available right now");
+    sset("localStorage","rk_pending",JSON.stringify({id:j.id,ts:Date.now()}));
     await loadRzp();
+    var done=false,ok=function(pid){if(done)return;done=true;paidScreen(j.id,j.total,c,msg,pid)};
+    var failed=function(pid){$("ckbody").innerHTML='<div class="ok"><h2>We could not confirm your payment yet</h2><p>If money was deducted, please do not pay again. It is usually confirmed automatically within a few minutes. You can also send us your order id <b>'+j.id+'</b>'+(pid?' and payment id <b>'+E(pid)+'</b>':'')+' on WhatsApp.</p><a class="btn" href="'+wa("Payment check for order "+j.id+(pid?", payment id "+pid:""))+'" target="_blank" rel="noopener">Message us on WhatsApp</a></div>'};
+    var check=function(then){RKJ("/pay/status",{body:{id:j.id}}).then(function(s){then(!!s.paid)}).catch(function(){then(false)})};
     var rz=new Razorpay({key:j.rzp.keyId,amount:j.rzp.amount,currency:"INR",name:"Rudraksha Kingdom",description:"Order "+j.id,order_id:j.rzp.orderId,
       prefill:{name:c.name,email:c.email||"",contact:c.phone},notes:{order:j.id},theme:{color:"#8A6A12"},
       handler:function(r){
-        RKJ("/pay/verify",{body:{id:j.id,razorpay_order_id:r.razorpay_order_id,razorpay_payment_id:r.razorpay_payment_id,razorpay_signature:r.razorpay_signature}}).then(function(){
-          CART={};save();badge();
-          $("ckbody").innerHTML='<div class="ok"><div class="tick">✓</div><h2>Payment received</h2><p>Thank you, '+E(c.name)+'. Order <b>'+j.id+'</b> is confirmed and paid. We will message you on WhatsApp with shipping details.</p><a class="btn" href="'+wa(msg.replace("Payment: "+c.pay,"Payment: PAID online ("+r.razorpay_payment_id+")"))+'" target="_blank" rel="noopener">Send order details on WhatsApp</a><p class="fine" style="margin-top:12px">Total '+inr(j.total)+' · Paid online</p></div>';
-        }).catch(function(e){toast(e.message);$("ckbody").innerHTML='<div class="ok"><h2>We could not confirm your payment</h2><p>If money was deducted, please do not pay again. Send us your order id <b>'+j.id+'</b> and payment id <b>'+E(r.razorpay_payment_id)+'</b> on WhatsApp and we will confirm it.</p><a class="btn" href="'+wa("Payment check for order "+j.id+", payment id "+r.razorpay_payment_id)+'" target="_blank" rel="noopener">Message us on WhatsApp</a></div>'});
+        RKJ("/pay/verify",{body:{id:j.id,razorpay_order_id:r.razorpay_order_id,razorpay_payment_id:r.razorpay_payment_id,razorpay_signature:r.razorpay_signature}})
+          .then(function(){ok(r.razorpay_payment_id)})
+          .catch(function(){check(function(p){if(p)ok(r.razorpay_payment_id);else failed(r.razorpay_payment_id)})});
       },
-      modal:{ondismiss:function(){toast("Payment cancelled. Your cart is still here.");back()}}});
+      modal:{ondismiss:function(){check(function(p){if(p)ok("");else if(!done){toast("Payment cancelled. Your cart is still here.");back()}})}}});
     rz.on("payment.failed",function(r){toast((r.error&&r.error.description)||"Payment failed. Please try again.")});
     rz.open();
   }catch(e){toast(e.message||"Could not start payment");back()}
+}
+function checkPending(){
+  var p;try{p=JSON.parse(sget("localStorage","rk_pending")||"null")}catch(e){}
+  if(!p||!window.RK_API)return;if(Date.now()-p.ts>2*864e5){sdel("localStorage","rk_pending");return}
+  RKJ("/pay/status",{body:{id:p.id}}).then(function(r){if(r.paid){sdel("localStorage","rk_pending");CART={};save();badge();toast("Payment received for order "+p.id+". Thank you!")}}).catch(function(){});
 }
 function place(f){
   var L=lines(),fd=new FormData(f),c={};fd.forEach(function(v,k){c[k]=String(v).trim()});
@@ -1657,7 +1675,7 @@ function drawAdmin(){
   }else{
     var S=["All","New","Awaiting payment","Confirmed","Shipped","Delivered","Cancelled"],F=O.filter(function(o){return AT.f==="All"||o.status===AT.f});
     h+='<div class="chips">'+S.map(function(x){return '<button data-of="'+x+'" aria-pressed="'+(AT.f===x)+'">'+x+'</button>'}).join("")+'</div>';
-    h+=F.length?F.map(function(o){var c=o.customer||{},ph=String(c.phone||"").replace(/\D/g,"");return '<div class="oc"><div class="r"><b>'+E(o.id)+' · '+new Date(o.ts).toLocaleString("en-IN")+'</b><select data-st="'+E(o.id)+'">'+["Awaiting payment","New","Confirmed","Shipped","Delivered","Cancelled"].map(function(x){return '<option'+(o.status===x?' selected':'')+'>'+x+'</option>'}).join("")+'</select></div><div>'+(o.items||[]).map(function(i){return i.qty+' × '+E(i.name)}).join(' · ')+'</div><div><b>'+inr(o.total)+'</b> · '+E(o.pay)+(o.payment&&o.payment.paid?' <span class="pill2" style="background:#d5ecd8">Paid ✓ '+E(o.payment.paymentId||"")+'</span>':o.payment?' <span class="pill2 d">Not paid yet</span>':'')+'</div><div>'+E(c.name)+' · '+E(c.phone)+(c.email?' · '+E(c.email):'')+'<br>'+E(c.addr)+', '+E(c.city)+' - '+E(c.pin)+(c.note?'<br><i>'+E(c.note)+'</i>':'')+'</div><div><a class="sm" target="_blank" rel="noopener" href="https://wa.me/'+(ph.length===10?"91":"")+ph+'">WhatsApp customer</a></div></div>'}).join(""):'<p class="empty">No orders here yet. Orders from signed-in customers appear here as they are placed; every order is also sent to you on WhatsApp.</p>';
+    h+=F.length?F.map(function(o){var c=o.customer||{},ph=String(c.phone||"").replace(/\D/g,"");return '<div class="oc"><div class="r"><b>'+E(o.id)+' · '+new Date(o.ts).toLocaleString("en-IN")+'</b><select data-st="'+E(o.id)+'">'+["Awaiting payment","New","Confirmed","Shipped","Delivered","Cancelled"].map(function(x){return '<option'+(o.status===x?' selected':'')+'>'+x+'</option>'}).join("")+'</select></div><div>'+(o.items||[]).map(function(i){return i.qty+' × '+E(i.name)}).join(' · ')+'</div><div><b>'+inr(o.total)+'</b> · '+E(o.pay)+(o.payment&&o.payment.paid?' <span class="pill2" style="background:#d5ecd8">Paid ✓ '+E(o.payment.paymentId||"")+'</span>':o.payment?' <span class="pill2 d">Not paid yet</span> <button class="sm" data-chk="'+E(o.id)+'">Check payment</button>':'')+'</div><div>'+E(c.name)+' · '+E(c.phone)+(c.email?' · '+E(c.email):'')+'<br>'+E(c.addr)+', '+E(c.city)+' - '+E(c.pin)+(c.note?'<br><i>'+E(c.note)+'</i>':'')+'</div><div><a class="sm" target="_blank" rel="noopener" href="https://wa.me/'+(ph.length===10?"91":"")+ph+'">WhatsApp customer</a></div></div>'}).join(""):'<p class="empty">No orders here yet. Orders from signed-in customers appear here as they are placed; every order is also sent to you on WhatsApp.</p>';
   }
   $("admbody").innerHTML=h+'</div>';
   var a=$("aq");if(a)a.addEventListener("input",function(){AT.q=this.value;var p=this.selectionStart;drawAdmin();var n=$("aq");n.focus();n.setSelectionRange(p,p)});
@@ -1765,6 +1783,7 @@ document.addEventListener("click",function(ev){
   if(b=t.closest("[data-cm]")){ev.preventDefault();CM=b.dataset.cm;drawLogin();return}
   if(t.closest("[data-openadm]")){closeOv();openAdmin();return}
   if(t.closest("[data-clo]")){if(window.RK_API){sdel("localStorage","rk_cust");RKJ("/auth",{body:{a:"logout-user"}}).finally(function(){location.reload()});return}sdel("localStorage","rk_cust");setLg("");drawLogin();return}
+  if(b=t.closest("[data-chk]")){RKJ("/pay/status",{body:{id:b.dataset.chk}}).then(function(r){toast(r.paid?"Payment confirmed ✓":"Razorpay has not received a payment for this order yet");return window.RKPULL&&RKPULL("orders")}).catch(function(e){toast(e.message)});return}
   if(b=t.closest("[data-of]")){AT.f=b.dataset.of;drawAdmin();return}
   if(t.closest(".alnk")){ev.preventDefault();adminRoute();return}
   if(b=t.closest("[data-rmimg]")){pend.splice(+b.dataset.rmimg,1);thumbs();return}
@@ -1901,7 +1920,7 @@ if(admin)$("lgtx").textContent="Admin";
     db.collection("products").onSnapshot(function(s){DOCS={};s.docs.forEach(function(d){DOCS[d.id]=d.data()||{}});refresh()},function(){});
   }
   try{var u=await claude.use("user");admin=!!u&&((await u.canEdit())||(await u.isOwner()))}catch(e){}
-  ab.hidden=!admin;ready=true;if(admin&&$("lgtx"))$("lgtx").textContent="Admin";
+  ab.hidden=!admin;ready=true;checkPending();if(admin&&$("lgtx"))$("lgtx").textContent="Admin";
   claude.use("user").then(function(x){return x.me()}).then(function(m){if(window.RK_API){if(m&&m.id){sset("localStorage","rk_cust",JSON.stringify({n:m.name,e:m.email||""}));if(!admin)setLg(m.name)}else{sdel("localStorage","rk_cust");if(!admin)setLg("")}}if(m&&m.name){window.__me=m.name;if(!window.RK_SA&&!admin)setLg(m.name)}}).catch(function(){});
   if(admin&&db)db.collection("ostatus").onSnapshot(function(sn){OST={};sn.docs.forEach(function(d){OST[d.id]=d.data()||{}});rebuildOrders()},function(){});
   if(location.hash==="#admin")adminRoute();

@@ -54,9 +54,30 @@ Then redeploy: Deployments > latest > Redeploy.
 
 How it works
 - The server recalculates the total from your catalogue, creates the Razorpay order, and the customer pays in Razorpay's window.
-- The server verifies Razorpay's signature before marking the order paid. Orders waiting for payment show as
+- The server verifies Razorpay's signature before marking the order paid. If the browser callback is missed (for example the
+  customer closed the window after paying by QR), the server asks Razorpay directly and marks the order paid; Admin > Orders also
+  re-checks unpaid orders automatically and has a "Check payment" button. Orders waiting for payment show as
   "Awaiting payment" in Admin > Orders and become "New" with a green "Paid" badge once payment is verified.
 - Refunds are done from the Razorpay dashboard.
+
+## Production domain: https://www.rudrakshkingdom.in
+Razorpay LIVE keys only work from the website registered with Razorpay, so the store always runs from www.rudrakshkingdom.in:
+- index.html declares https://www.rudrakshkingdom.in/ as its canonical address.
+- Anyone who opens a *.vercel.app deployment address is redirected to the production domain (same page, same path).
+  To test a deployment on its own address with TEST keys, add ?preview=1 to the address.
+- The server refuses to start a payment with a live Razorpay key (rzp_live_...) unless the request really comes from
+  www.rudrakshkingdom.in. This protects you even if someone finds a deployment address.
+- vercel.json redirects rudrakshkingdom.in (without www) to www.rudrakshkingdom.in.
+- No DNS or domain settings are touched by this code. In Vercel > Settings > Domains make sure www.rudrakshkingdom.in is
+  added to this project and assigned to Production. Keep your existing domains as they are.
+- Razorpay Dashboard > Account & Settings > Website and app settings: the website should be https://www.rudrakshkingdom.in.
+  Webhook URL: https://www.rudrakshkingdom.in/api/pay/webhook
+- Optional environment variable SITE_URL (default https://www.rudrakshkingdom.in) if the production address ever changes.
+
+## Before going live: checklist
+1. Set TEST keys (rzp_test_...) and open a deployment with ?preview=1. Pay with success@razorpay and confirm Admin > Orders shows "Paid".
+2. Switch RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET to the LIVE keys (Production environment) and redeploy.
+3. Open https://www.rudrakshkingdom.in, place a small real order, confirm it shows "Paid" in Admin > Orders, then refund it from Razorpay if you like.
 
 ## Security notes
 - Passwords are checked on the server. The admin password lives only in Vercel settings, not in the page.

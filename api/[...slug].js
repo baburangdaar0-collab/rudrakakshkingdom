@@ -95,16 +95,32 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const STATUS = ["Awaiting payment", "New", "Confirmed", "Shipped", "Delivered", "Cancelled"];
 const ONLINE = "Pay online (UPI, cards, netbanking)";
 const PAY = ["Cash on delivery", "UPI (details sent on WhatsApp)", "Bank transfer (details sent on WhatsApp)", ONLINE];
+const KID = () => String(process.env.RAZORPAY_KEY_ID || "").trim().replace(/^["']|["']$/g, "");
+const KSEC = () => String(process.env.RAZORPAY_KEY_SECRET || "").trim().replace(/^["']|["']$/g, "");
+const SITE_URL = () => String(process.env.SITE_URL || "https://www.rudrakshkingdom.in").trim().replace(/\/+$/, "");
+const siteHost = () => new URL(SITE_URL()).hostname.toLowerCase();
+const reqHost = (req) => String(req.headers["x-forwarded-host"] || req.headers.host || "").split(",")[0].split(":")[0].trim().toLowerCase();
+// Live Razorpay keys are only valid for the registered website. Refuse to start a live payment from any other host.
+const wrongHostForLive = (req) => KID().startsWith("rzp_live_") && reqHost(req) !== siteHost();
 const RZP_BASE = () => process.env.RAZORPAY_API_BASE || "https://api.razorpay.com/v1";
-const rzpReady = () => !!(process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET);
+const rzpReady = () => !!(KID() && KSEC());
 async function rzp(path, method, body) {
-  const auth = Buffer.from(process.env.RAZORPAY_KEY_ID + ":" + process.env.RAZORPAY_KEY_SECRET).toString("base64");
+  const auth = Buffer.from(KID() + ":" + KSEC()).toString("base64");
   const r = await fetch(RZP_BASE() + path, { method, headers: { Authorization: "Basic " + auth, "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error((j.error && j.error.description) || "Razorpay error " + r.status);
   return j;
 }
-const rzpSig = (orderId, paymentId) => crypto.createHmac("sha256", process.env.RAZORPAY_KEY_SECRET).update(orderId + "|" + paymentId).digest("hex");
+const rzpSig = (orderId, paymentId) => crypto.createHmac("sha256", KSEC()).update(orderId + "|" + paymentId).digest("hex");
+async function reconcile(order) {
+  if (!order || !order.payment || order.payment.paid || !order.payment.rzpOrderId) return order;
+  const r = await rzp("/orders/" + order.payment.rzpOrderId + "/payments", "GET");
+  const p = (r.items || []).find((x) => ["captured", "authorized"].includes(x.status) && x.amount === order.total * 100);
+  if (p) return markPaid(order, p.id);
+  order.payment.checkedAt = Date.now();
+  await cmd("HSET", "rk:orders", order.id, JSON.stringify(order));
+  return order;
+}
 async function markPaid(order, paymentId) {
   if (order.payment && order.payment.paid) return order;
   order.payment = { ...(order.payment || {}), provider: "razorpay", paid: true, paymentId, paidAt: Date.now() };
@@ -146,7 +162,7 @@ module.exports = async function handler(req, res) {
     let b = req.body; if (typeof b === "string") { try { b = JSON.parse(b); } catch { b = {}; } } b = b || {};
     if (M !== "GET" && M !== "HEAD" && !/application\/json/.test(req.headers["content-type"] || "")) return send(res, 415, { ok: false, error: "Send JSON" });
 
-    if (route === "config") return send(res, 200, { ok: true, db: configured(), googleClientId: process.env.GOOGLE_CLIENT_ID || "", razorpay: rzpReady() });
+    if (route === "config") return send(res, 200, { ok: true, db: configured(), googleClientId: process.env.GOOGLE_CLIENT_ID || "", razorpay: rzpReady(), siteUrl: SITE_URL() });
     const S = A.sessions(req);
 
     if (route === "me") return send(res, 200, { ok: true, admin: S.admin, user: S.user ? { id: S.user.u, name: S.user.n, email: S.user.e } : null });
@@ -263,11 +279,12 @@ module.exports = async function handler(req, res) {
       const order = { id: "RK" + Date.now().toString(36).toUpperCase().slice(-6) + crypto.randomBytes(1).toString("hex").toUpperCase(), ts: Date.now(), status: "New", pay: PAY.includes(b.pay) ? b.pay : PAY[0], customer: cu, items: lines, total: lines.reduce((s, l) => s + l.price * l.qty, 0), uid: S.user ? S.user.u : "" };
       if (order.pay === ONLINE) {
         if (!rzpReady()) return send(res, 400, { ok: false, error: "Online payment is not enabled on this store yet" });
+        if (wrongHostForLive(req)) return send(res, 400, { ok: false, error: "Online payment works only on " + SITE_URL() + ". Please open the store from that address." });
         const ro = await rzp("/orders", "POST", { amount: order.total * 100, currency: "INR", receipt: order.id, notes: { order: order.id } });
         order.status = "Awaiting payment";
         order.payment = { provider: "razorpay", rzpOrderId: ro.id, paid: false };
         await cmd("HSET", "rk:orders", order.id, JSON.stringify(order));
-        return send(res, 200, { ok: true, id: order.id, total: order.total, rzp: { orderId: ro.id, amount: ro.amount, keyId: process.env.RAZORPAY_KEY_ID } });
+        return send(res, 200, { ok: true, id: order.id, total: order.total, rzp: { orderId: ro.id, amount: ro.amount, keyId: KID() } });
       }
       await cmd("HSET", "rk:orders", order.id, JSON.stringify(order));
       return send(res, 200, { ok: true, id: order.id, total: order.total });
@@ -281,9 +298,20 @@ module.exports = async function handler(req, res) {
         const order = parse(await cmd("HGET", "rk:orders", oid));
         if (!order || !order.payment || order.payment.rzpOrderId !== ro || !/^pay_/.test(pid)) return send(res, 400, { ok: false, error: "Payment does not match this order" });
         const want = rzpSig(ro, pid);
-        if (sig.length !== want.length || !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(want))) return send(res, 400, { ok: false, error: "Payment could not be verified" });
+        if (sig.length !== want.length || !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(want))) {
+          const again = await reconcile(order).catch(() => order); // ask Razorpay directly before giving up
+          if (again.payment && again.payment.paid) return send(res, 200, { ok: true, id: order.id, total: order.total });
+          return send(res, 400, { ok: false, error: "Payment could not be verified" });
+        }
         await markPaid(order, pid);
         return send(res, 200, { ok: true, id: order.id, total: order.total });
+      }
+      if (parts[1] === "status") {
+        if (!(await limit(req, "pst", 40, 600))) return send(res, 429, { ok: false, error: "Too many checks" });
+        const order = parse(await cmd("HGET", "rk:orders", str(b.id, 40)));
+        if (!order || !order.payment) return send(res, 404, { ok: false, error: "Order not found" });
+        const o2 = await reconcile(order).catch(() => order);
+        return send(res, 200, { ok: true, id: o2.id, total: o2.total, paid: !!(o2.payment && o2.payment.paid) });
       }
       if (parts[1] === "webhook") {
         // Razorpay calls this after a payment. We never trust the body: we ask Razorpay's API directly.
@@ -301,7 +329,14 @@ module.exports = async function handler(req, res) {
     if (route === "orders" && M === "GET") {
       if (!S.admin) return send(res, 401, { ok: false, error: "Admin only" });
       const o = toObj(await cmd("HGETALL", "rk:orders"));
-      return send(res, 200, { ok: true, orders: Object.values(o).map(parse).filter(Boolean).sort((x, y) => y.ts - x.ts) });
+      let list = Object.values(o).map(parse).filter(Boolean).sort((x, y) => y.ts - x.ts);
+      if (rzpReady()) { // self-heal: confirm any unpaid online orders directly with Razorpay
+        const now = Date.now();
+        const due = list.filter((x) => x.status === "Awaiting payment" && x.payment && !x.payment.paid && now - x.ts < 3 * 86400000 && (!x.payment.checkedAt || now - x.payment.checkedAt > (process.env.RZP_RECHECK_MS ? +process.env.RZP_RECHECK_MS : 20000))).slice(0, 8);
+        const done = await Promise.all(due.map((x) => reconcile(x).catch(() => x)));
+        list = list.map((x) => done.find((d) => d.id === x.id) || x);
+      }
+      return send(res, 200, { ok: true, orders: list });
     }
 
     if (route === "order-status" && M === "POST") {

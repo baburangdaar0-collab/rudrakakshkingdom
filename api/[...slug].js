@@ -92,8 +92,27 @@ const send = (res, code, obj) => { res.statusCode = code; res.setHeader("Content
 const str = (v, n) => String(v == null ? "" : v).trim().slice(0, n);
 const clamp = (n, a, b) => Math.min(b, Math.max(a, Math.round(+n) || a));
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const STATUS = ["New", "Confirmed", "Shipped", "Delivered", "Cancelled"];
-const PAY = ["Cash on delivery", "UPI (details sent on WhatsApp)", "Bank transfer (details sent on WhatsApp)"];
+const STATUS = ["Awaiting payment", "New", "Confirmed", "Shipped", "Delivered", "Cancelled"];
+const ONLINE = "Pay online (UPI, cards, netbanking)";
+const PAY = ["Cash on delivery", "UPI (details sent on WhatsApp)", "Bank transfer (details sent on WhatsApp)", ONLINE];
+const RZP_BASE = () => process.env.RAZORPAY_API_BASE || "https://api.razorpay.com/v1";
+const rzpReady = () => !!(process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET);
+async function rzp(path, method, body) {
+  const auth = Buffer.from(process.env.RAZORPAY_KEY_ID + ":" + process.env.RAZORPAY_KEY_SECRET).toString("base64");
+  const r = await fetch(RZP_BASE() + path, { method, headers: { Authorization: "Basic " + auth, "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error((j.error && j.error.description) || "Razorpay error " + r.status);
+  return j;
+}
+const rzpSig = (orderId, paymentId) => crypto.createHmac("sha256", process.env.RAZORPAY_KEY_SECRET).update(orderId + "|" + paymentId).digest("hex");
+async function markPaid(order, paymentId) {
+  if (order.payment && order.payment.paid) return order;
+  order.payment = { ...(order.payment || {}), provider: "razorpay", paid: true, paymentId, paidAt: Date.now() };
+  order.pay = "Paid online (Razorpay)";
+  if (order.status === "Awaiting payment") order.status = "New";
+  await cmd("HSET", "rk:orders", order.id, JSON.stringify(order));
+  return order;
+}
 
 async function limit(req, key, max, win) {
   const ip = (req.headers["x-forwarded-for"] || "").split(",")[0].trim() || "local";
@@ -127,7 +146,7 @@ module.exports = async function handler(req, res) {
     let b = req.body; if (typeof b === "string") { try { b = JSON.parse(b); } catch { b = {}; } } b = b || {};
     if (M !== "GET" && M !== "HEAD" && !/application\/json/.test(req.headers["content-type"] || "")) return send(res, 415, { ok: false, error: "Send JSON" });
 
-    if (route === "config") return send(res, 200, { ok: true, db: configured(), googleClientId: process.env.GOOGLE_CLIENT_ID || "" });
+    if (route === "config") return send(res, 200, { ok: true, db: configured(), googleClientId: process.env.GOOGLE_CLIENT_ID || "", razorpay: rzpReady() });
     const S = A.sessions(req);
 
     if (route === "me") return send(res, 200, { ok: true, admin: S.admin, user: S.user ? { id: S.user.u, name: S.user.n, email: S.user.e } : null });
@@ -242,8 +261,41 @@ module.exports = async function handler(req, res) {
       }
       for (const k of Object.keys(need)) { const st = P[k].stock; if (st !== null && st !== "" && need[k] > +st) return send(res, 409, { ok: false, error: "Sorry, only " + st + " left of an item in your cart" }); }
       const order = { id: "RK" + Date.now().toString(36).toUpperCase().slice(-6) + crypto.randomBytes(1).toString("hex").toUpperCase(), ts: Date.now(), status: "New", pay: PAY.includes(b.pay) ? b.pay : PAY[0], customer: cu, items: lines, total: lines.reduce((s, l) => s + l.price * l.qty, 0), uid: S.user ? S.user.u : "" };
+      if (order.pay === ONLINE) {
+        if (!rzpReady()) return send(res, 400, { ok: false, error: "Online payment is not enabled on this store yet" });
+        const ro = await rzp("/orders", "POST", { amount: order.total * 100, currency: "INR", receipt: order.id, notes: { order: order.id } });
+        order.status = "Awaiting payment";
+        order.payment = { provider: "razorpay", rzpOrderId: ro.id, paid: false };
+        await cmd("HSET", "rk:orders", order.id, JSON.stringify(order));
+        return send(res, 200, { ok: true, id: order.id, total: order.total, rzp: { orderId: ro.id, amount: ro.amount, keyId: process.env.RAZORPAY_KEY_ID } });
+      }
       await cmd("HSET", "rk:orders", order.id, JSON.stringify(order));
       return send(res, 200, { ok: true, id: order.id, total: order.total });
+    }
+
+    if (route === "pay" && M === "POST") {
+      if (!rzpReady()) return send(res, 400, { ok: false, error: "Online payment is not enabled" });
+      if (parts[1] === "verify") {
+        if (!(await limit(req, "pay", 30, 600))) return send(res, 429, { ok: false, error: "Too many attempts" });
+        const oid = str(b.id, 40), ro = str(b.razorpay_order_id, 60), pid = str(b.razorpay_payment_id, 60), sig = str(b.razorpay_signature, 128);
+        const order = parse(await cmd("HGET", "rk:orders", oid));
+        if (!order || !order.payment || order.payment.rzpOrderId !== ro || !/^pay_/.test(pid)) return send(res, 400, { ok: false, error: "Payment does not match this order" });
+        const want = rzpSig(ro, pid);
+        if (sig.length !== want.length || !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(want))) return send(res, 400, { ok: false, error: "Payment could not be verified" });
+        await markPaid(order, pid);
+        return send(res, 200, { ok: true, id: order.id, total: order.total });
+      }
+      if (parts[1] === "webhook") {
+        // Razorpay calls this after a payment. We never trust the body: we ask Razorpay's API directly.
+        const ent = b.payload && b.payload.payment && b.payload.payment.entity;
+        if (!ent || !/^pay_[A-Za-z0-9]+$/.test(ent.id || "")) return send(res, 200, { ok: true });
+        const pay = await rzp("/payments/" + ent.id, "GET");
+        if (!["captured", "authorized"].includes(pay.status) || !pay.order_id) return send(res, 200, { ok: true });
+        const ro = await rzp("/orders/" + pay.order_id, "GET");
+        const order = parse(await cmd("HGET", "rk:orders", str(ro.receipt, 40)));
+        if (order && order.payment && order.payment.rzpOrderId === pay.order_id && pay.amount === order.total * 100) await markPaid(order, pay.id);
+        return send(res, 200, { ok: true });
+      }
     }
 
     if (route === "orders" && M === "GET") {

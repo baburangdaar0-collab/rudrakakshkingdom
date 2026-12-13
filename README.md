@@ -2,6 +2,7 @@
 
 What you get
 - index.html            the store (shop, bracelets, cart, checkout, login, admin dashboard)
+- img/ and media/       photos and the reel video (loaded on demand, cached)
 - api/[...slug].js      the whole backend in ONE file (Vercel serverless function)
 - Database              Upstash Redis (free plan is enough to start)
 
@@ -86,6 +87,14 @@ Razorpay LIVE keys only work from the website registered with Razorpay, so the s
    whether Razorpay accepted your keys (apiAuth), and, for your latest online orders, the payments Razorpay shows for them.
    (It never shows your secret.)
 3. In Admin > Orders click "Check payment" on the order. Paid orders are also picked up automatically within about a minute.
+
+## Speed: how this version is built
+- Photos live in the img/ folder and the reel video in media/. They load only when needed and the browser keeps them for a year
+  (see vercel.json), so the first page is about 0.2 MB of HTML instead of 10 MB.
+- The opening door animation is removed; the hero shows immediately. Heavy particle animations are off on phones and weaker devices.
+- Upload the whole folder, including img/ and media/. GitHub's web page accepts up to 100 files per upload, so upload the img
+  folder in two parts if it complains (all files go inside a folder named img). With the Vercel CLI (vercel --prod) everything uploads at once.
+- Photos you add later from the admin panel are stored in the database and served from /api/img with long-term caching.
 
 ## Security notes
 - Passwords are checked on the server. The admin password lives only in Vercel settings, not in the page.

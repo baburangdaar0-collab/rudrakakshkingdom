@@ -79,6 +79,14 @@ Razorpay LIVE keys only work from the website registered with Razorpay, so the s
 2. Switch RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET to the LIVE keys (Production environment) and redeploy.
 3. Open https://www.rudrakshkingdom.in, place a small real order, confirm it shows "Paid" in Admin > Orders, then refund it from Razorpay if you like.
 
+## If a payment is taken but the order does not turn "Paid"
+1. Open https://www.rudrakshkingdom.in/api/config and check it shows "v":"pay-3". If "v" is missing, the old backend file is still deployed:
+   replace api/[...slug].js on GitHub with the latest slug.js and wait for Vercel to finish.
+2. Log in as admin in the same browser, then open https://www.rudrakshkingdom.in/api/pay/diag. It lists the key mode (test or live),
+   whether Razorpay accepted your keys (apiAuth), and, for your latest online orders, the payments Razorpay shows for them.
+   (It never shows your secret.)
+3. In Admin > Orders click "Check payment" on the order. Paid orders are also picked up automatically within about a minute.
+
 ## Security notes
 - Passwords are checked on the server. The admin password lives only in Vercel settings, not in the page.
 - Admin and customer sessions use signed, HttpOnly cookies. Login attempts are rate limited.

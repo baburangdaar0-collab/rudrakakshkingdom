@@ -1618,14 +1618,14 @@ async function payOnline(o,c,msg){
     sset("localStorage","rk_pending",JSON.stringify({id:j.id,ts:Date.now()}));
     await loadRzp();
     var done=false,ok=function(pid){if(done)return;done=true;paidScreen(j.id,j.total,c,msg,pid)};
-    var failed=function(pid){$("ckbody").innerHTML='<div class="ok"><h2>We could not confirm your payment yet</h2><p>If money was deducted, please do not pay again. It is usually confirmed automatically within a few minutes. You can also send us your order id <b>'+j.id+'</b>'+(pid?' and payment id <b>'+E(pid)+'</b>':'')+' on WhatsApp.</p><a class="btn" href="'+wa("Payment check for order "+j.id+(pid?", payment id "+pid:""))+'" target="_blank" rel="noopener">Message us on WhatsApp</a></div>'};
-    var check=function(then){RKJ("/pay/status",{body:{id:j.id}}).then(function(s){then(!!s.paid)}).catch(function(){then(false)})};
+    var failed=function(pid,why){$("ckbody").innerHTML='<div class="ok"><h2>We could not confirm your payment yet</h2><p>If money was deducted, please do not pay again. It is usually confirmed automatically within a few minutes. You can also send us your order id <b>'+j.id+'</b>'+(pid?' and payment id <b>'+E(pid)+'</b>':'')+' on WhatsApp.</p>'+(why?'<p class="fine">Reason: '+E(why)+'</p>':'')+'<a class="btn" href="'+wa("Payment check for order "+j.id+(pid?", payment id "+pid:""))+'" target="_blank" rel="noopener">Message us on WhatsApp</a></div>'};
+    var check=function(then,pid){RKJ("/pay/status",{body:{id:j.id,pid:pid||""}}).then(function(s){then(!!s.paid)}).catch(function(){then(false)})};
     var rz=new Razorpay({key:j.rzp.keyId,amount:j.rzp.amount,currency:"INR",name:"Rudraksha Kingdom",description:"Order "+j.id,order_id:j.rzp.orderId,
       prefill:{name:c.name,email:c.email||"",contact:c.phone},notes:{order:j.id},theme:{color:"#8A6A12"},
       handler:function(r){
         RKJ("/pay/verify",{body:{id:j.id,razorpay_order_id:r.razorpay_order_id,razorpay_payment_id:r.razorpay_payment_id,razorpay_signature:r.razorpay_signature}})
           .then(function(){ok(r.razorpay_payment_id)})
-          .catch(function(){check(function(p){if(p)ok(r.razorpay_payment_id);else failed(r.razorpay_payment_id)})});
+          .catch(function(e){check(function(p){if(p)ok(r.razorpay_payment_id);else{failed(r.razorpay_payment_id,e&&e.message);var n=0,iv=setInterval(function(){n++;if(done||n>12){clearInterval(iv);return}check(function(q){if(q){clearInterval(iv);ok(r.razorpay_payment_id)}},r.razorpay_payment_id)},10000)}},r.razorpay_payment_id)});
       },
       modal:{ondismiss:function(){check(function(p){if(p)ok("");else if(!done){toast("Payment cancelled. Your cart is still here.");back()}})}}});
     rz.on("payment.failed",function(r){toast((r.error&&r.error.description)||"Payment failed. Please try again.")});

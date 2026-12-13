@@ -102,6 +102,7 @@ const siteHost = () => new URL(SITE_URL()).hostname.toLowerCase();
 const reqHost = (req) => String(req.headers["x-forwarded-host"] || req.headers.host || "").split(",")[0].split(":")[0].trim().toLowerCase();
 // Live Razorpay keys are only valid for the registered website. Refuse to start a live payment from any other host.
 const wrongHostForLive = (req) => KID().startsWith("rzp_live_") && reqHost(req) !== siteHost();
+const VERSION = "pay-3";
 const RZP_BASE = () => process.env.RAZORPAY_API_BASE || "https://api.razorpay.com/v1";
 const rzpReady = () => !!(KID() && KSEC());
 async function rzp(path, method, body) {
@@ -112,6 +113,12 @@ async function rzp(path, method, body) {
   return j;
 }
 const rzpSig = (orderId, paymentId) => crypto.createHmac("sha256", KSEC()).update(orderId + "|" + paymentId).digest("hex");
+async function confirmByPayment(order, pid) {
+  if (!order || !order.payment || order.payment.paid || !/^pay_[A-Za-z0-9]+$/.test(pid || "")) return order;
+  const p = await rzp("/payments/" + pid, "GET");
+  if (p.order_id === order.payment.rzpOrderId && ["captured", "authorized"].includes(p.status) && p.amount === order.total * 100) return markPaid(order, p.id);
+  return order;
+}
 async function reconcile(order) {
   if (!order || !order.payment || order.payment.paid || !order.payment.rzpOrderId) return order;
   const r = await rzp("/orders/" + order.payment.rzpOrderId + "/payments", "GET");
@@ -162,7 +169,7 @@ module.exports = async function handler(req, res) {
     let b = req.body; if (typeof b === "string") { try { b = JSON.parse(b); } catch { b = {}; } } b = b || {};
     if (M !== "GET" && M !== "HEAD" && !/application\/json/.test(req.headers["content-type"] || "")) return send(res, 415, { ok: false, error: "Send JSON" });
 
-    if (route === "config") return send(res, 200, { ok: true, db: configured(), googleClientId: process.env.GOOGLE_CLIENT_ID || "", razorpay: rzpReady(), siteUrl: SITE_URL() });
+    if (route === "config") return send(res, 200, { ok: true, db: configured(), googleClientId: process.env.GOOGLE_CLIENT_ID || "", razorpay: rzpReady(), siteUrl: SITE_URL(), v: VERSION });
     const S = A.sessions(req);
 
     if (route === "me") return send(res, 200, { ok: true, admin: S.admin, user: S.user ? { id: S.user.u, name: S.user.n, email: S.user.e } : null });
@@ -290,30 +297,44 @@ module.exports = async function handler(req, res) {
       return send(res, 200, { ok: true, id: order.id, total: order.total });
     }
 
-    if (route === "pay" && M === "POST") {
+    if (route === "pay") {
       if (!rzpReady()) return send(res, 400, { ok: false, error: "Online payment is not enabled" });
-      if (parts[1] === "verify") {
+      if (parts[1] === "diag" && M === "GET") { // admin-only: shows what Razorpay says about recent online orders (no secrets)
+        if (!S.admin) return send(res, 401, { ok: false, error: "Log in as admin first, then open this address again" });
+        const out = { ok: true, version: VERSION, host: reqHost(req), siteHost: siteHost(), keyMode: KID().startsWith("rzp_live_") ? "live" : KID().startsWith("rzp_test_") ? "test" : "unknown", keyIdStart: KID().slice(0, 12) + "…", secretLength: KSEC().length, apiAuth: null, orders: [] };
+        try { await rzp("/orders?count=1", "GET"); out.apiAuth = true; } catch (e) { out.apiAuth = false; out.apiError = String(e.message).slice(0, 160); }
+        const all = Object.values(toObj(await cmd("HGETALL", "rk:orders"))).map(parse).filter((x) => x && x.payment).sort((x, y) => y.ts - x.ts).slice(0, 5);
+        for (const o of all) {
+          const row = { id: o.id, status: o.status, totalPaise: o.total * 100, rzpOrderId: o.payment.rzpOrderId, paid: !!o.payment.paid, razorpayPayments: [] };
+          try { const r = await rzp("/orders/" + o.payment.rzpOrderId + "/payments", "GET"); row.razorpayPayments = (r.items || []).map((x) => ({ id: x.id, status: x.status, amount: x.amount, method: x.method, error: x.error_description || undefined })); } catch (e) { row.lookupError = String(e.message).slice(0, 160); }
+          out.orders.push(row);
+        }
+        return send(res, 200, out);
+      }
+      if (parts[1] === "verify" && M === "POST") {
         if (!(await limit(req, "pay", 30, 600))) return send(res, 429, { ok: false, error: "Too many attempts" });
         const oid = str(b.id, 40), ro = str(b.razorpay_order_id, 60), pid = str(b.razorpay_payment_id, 60), sig = str(b.razorpay_signature, 128);
         const order = parse(await cmd("HGET", "rk:orders", oid));
         if (!order || !order.payment || order.payment.rzpOrderId !== ro || !/^pay_/.test(pid)) return send(res, 400, { ok: false, error: "Payment does not match this order" });
         const want = rzpSig(ro, pid);
         if (sig.length !== want.length || !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(want))) {
-          const again = await reconcile(order).catch(() => order); // ask Razorpay directly before giving up
+          let again = await confirmByPayment(order, pid).catch(() => order); // ask Razorpay directly before giving up
+          if (!(again.payment && again.payment.paid)) again = await reconcile(order).catch(() => again);
           if (again.payment && again.payment.paid) return send(res, 200, { ok: true, id: order.id, total: order.total });
           return send(res, 400, { ok: false, error: "Payment could not be verified" });
         }
         await markPaid(order, pid);
         return send(res, 200, { ok: true, id: order.id, total: order.total });
       }
-      if (parts[1] === "status") {
+      if (parts[1] === "status" && M === "POST") {
         if (!(await limit(req, "pst", 40, 600))) return send(res, 429, { ok: false, error: "Too many checks" });
         const order = parse(await cmd("HGET", "rk:orders", str(b.id, 40)));
         if (!order || !order.payment) return send(res, 404, { ok: false, error: "Order not found" });
-        const o2 = await reconcile(order).catch(() => order);
+        let o2 = await confirmByPayment(order, str(b.pid, 60)).catch(() => order);
+        if (!(o2.payment && o2.payment.paid)) o2 = await reconcile(o2).catch(() => o2);
         return send(res, 200, { ok: true, id: o2.id, total: o2.total, paid: !!(o2.payment && o2.payment.paid) });
       }
-      if (parts[1] === "webhook") {
+      if (parts[1] === "webhook" && M === "POST") {
         // Razorpay calls this after a payment. We never trust the body: we ask Razorpay's API directly.
         const ent = b.payload && b.payload.payment && b.payload.payment.entity;
         if (!ent || !/^pay_[A-Za-z0-9]+$/.test(ent.id || "")) return send(res, 200, { ok: true });

@@ -44,10 +44,10 @@ Then redeploy: Deployments > latest > Redeploy.
 2. In Vercel > Settings > Environment Variables add:
    - RAZORPAY_KEY_ID      your Key Id
    - RAZORPAY_KEY_SECRET  your Key Secret
-   Then redeploy. Checkout now shows "Pay online (UPI, cards, netbanking)" as the first payment option.
+   Then redeploy. Checkout now offers online payment only (UPI, cards, netbanking, wallets); cash on delivery and manual transfers are switched off, on the page and on the server.
 3. Optional but recommended (marks the order paid even if the customer closes the browser after paying):
    Razorpay Dashboard > Settings > Webhooks > Add new webhook
-   - URL: https://YOUR-SITE/api/pay/webhook
+   - URL: https://YOUR-SITE/api/pay-webhook
    - Events: payment.captured and order.paid
    - Secret: type any text (this store does not use it; it checks every payment directly with Razorpay).
 4. Test with Razorpay's test UPI id (success@razorpay) or test cards. When happy, switch to LIVE keys in Vercel and redeploy.
@@ -72,7 +72,7 @@ Razorpay LIVE keys only work from the website registered with Razorpay, so the s
 - No DNS or domain settings are touched by this code. In Vercel > Settings > Domains make sure www.rudrakshkingdom.in is
   added to this project and assigned to Production. Keep your existing domains as they are.
 - Razorpay Dashboard > Account & Settings > Website and app settings: the website should be https://www.rudrakshkingdom.in.
-  Webhook URL: https://www.rudrakshkingdom.in/api/pay/webhook
+  Webhook URL: https://www.rudrakshkingdom.in/api/pay-webhook
 - Optional environment variable SITE_URL (default https://www.rudrakshkingdom.in) if the production address ever changes.
 
 ## Before going live: checklist
@@ -83,10 +83,21 @@ Razorpay LIVE keys only work from the website registered with Razorpay, so the s
 ## If a payment is taken but the order does not turn "Paid"
 1. Open https://www.rudrakshkingdom.in/api/config and check it shows "v":"pay-3". If "v" is missing, the old backend file is still deployed:
    replace api/[...slug].js on GitHub with the latest slug.js and wait for Vercel to finish.
-2. Log in as admin in the same browser, then open https://www.rudrakshkingdom.in/api/pay/diag. It lists the key mode (test or live),
+2. Log in as admin in the same browser, then open https://www.rudrakshkingdom.in/api/pay-diag. It lists the key mode (test or live),
    whether Razorpay accepted your keys (apiAuth), and, for your latest online orders, the payments Razorpay shows for them.
    (It never shows your secret.)
 3. In Admin > Orders click "Check payment" on the order. Paid orders are also picked up automatically within about a minute.
+
+## Uploading the photos (img folder) to GitHub: step by step
+The page itself works without the photos, but product and section pictures need the img folder. Files must end up at img/NAME.webp in your repository.
+1. In your GitHub repository click Add file > Create new file. In the name box type  img/placeholder.txt  (typing the / makes the folder). Type any text in the file and Commit.
+2. Click the new img folder to open it. Now click Add file > Upload files (you are uploading INTO img).
+3. On your computer open the unzipped rudraksha-store/img folder, press Ctrl+A to select all files inside it and drag them onto the GitHub page.
+   GitHub accepts about 100 files at a time: drag the first 55 files, Commit, then repeat for the rest.
+4. Do the same for the media folder (one file, reel.mp4) using  media/placeholder.txt  first.
+5. Check: open https://www.rudrakshkingdom.in/img/56f331793816.webp - you should see the logo picture.
+If you accidentally uploaded the files straight into the repository's top level (not inside img), the site still finds them: vercel.json forwards
+/img/NAME.webp to /NAME.webp. If a photo is missing the page hides it instead of showing a broken icon, and Admin shows how many failed.
 
 ## Speed: how this version is built
 - Photos live in the img/ folder and the reel video in media/. They load only when needed and the browser keeps them for a year

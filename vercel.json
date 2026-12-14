@@ -54,5 +54,15 @@
       "destination": "https://www.rudrakshkingdom.in/$1",
       "permanent": true
     }
+  ],
+  "rewrites": [
+    {
+      "source": "/img/:file",
+      "destination": "/:file"
+    },
+    {
+      "source": "/media/:file",
+      "destination": "/:file"
+    }
   ]
 }

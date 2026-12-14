@@ -165,7 +165,9 @@ module.exports = async function handler(req, res) {
   try {
     const url = new URL(req.url, "http://x");
     const parts = url.pathname.replace(/^\/api\/?/, "").split("/").filter(Boolean);
-    const route = parts[0] || "", M = req.method;
+    let route = parts[0] || "", sub = parts[1] || "";
+    if (route.startsWith("pay-")) { sub = route.slice(4); route = "pay"; } // /api/pay-verify, /api/pay-status ... (also accepts /api/pay/verify)
+    const M = req.method;
     let b = req.body; if (typeof b === "string") { try { b = JSON.parse(b); } catch { b = {}; } } b = b || {};
     if (M !== "GET" && M !== "HEAD" && !/application\/json/.test(req.headers["content-type"] || "")) return send(res, 415, { ok: false, error: "Send JSON" });
 
@@ -271,6 +273,7 @@ module.exports = async function handler(req, res) {
 
     if (route === "order" && M === "POST") {
       if (!(await limit(req, "ord", 15, 600))) return send(res, 429, { ok: false, error: "Too many orders. Please try again shortly." });
+      if (b.pay !== ONLINE) return send(res, 400, { ok: false, error: "Online payment is required. Please choose Pay online." });
       const c = b.customer || {}, cu = { name: str(c.name, 80), phone: str(c.phone, 10), email: str(c.email, 120), addr: str(c.addr, 300), city: str(c.city, 80), pin: str(c.pin, 6), note: str(c.note, 300) };
       if (!cu.name || !/^[0-9]{10}$/.test(cu.phone) || !cu.addr || !cu.city || !/^[0-9]{6}$/.test(cu.pin)) return send(res, 400, { ok: false, error: "Please check your name, phone, address, city and PIN" });
       const items = Array.isArray(b.items) ? b.items.slice(0, 30) : [];
@@ -299,7 +302,7 @@ module.exports = async function handler(req, res) {
 
     if (route === "pay") {
       if (!rzpReady()) return send(res, 400, { ok: false, error: "Online payment is not enabled" });
-      if (parts[1] === "diag" && M === "GET") { // admin-only: shows what Razorpay says about recent online orders (no secrets)
+      if (sub === "diag" && M === "GET") { // admin-only: shows what Razorpay says about recent online orders (no secrets)
         if (!S.admin) return send(res, 401, { ok: false, error: "Log in as admin first, then open this address again" });
         const out = { ok: true, version: VERSION, host: reqHost(req), siteHost: siteHost(), keyMode: KID().startsWith("rzp_live_") ? "live" : KID().startsWith("rzp_test_") ? "test" : "unknown", keyIdStart: KID().slice(0, 12) + "…", secretLength: KSEC().length, apiAuth: null, orders: [] };
         try { await rzp("/orders?count=1", "GET"); out.apiAuth = true; } catch (e) { out.apiAuth = false; out.apiError = String(e.message).slice(0, 160); }
@@ -311,7 +314,7 @@ module.exports = async function handler(req, res) {
         }
         return send(res, 200, out);
       }
-      if (parts[1] === "verify" && M === "POST") {
+      if (sub === "verify" && M === "POST") {
         if (!(await limit(req, "pay", 30, 600))) return send(res, 429, { ok: false, error: "Too many attempts" });
         const oid = str(b.id, 40), ro = str(b.razorpay_order_id, 60), pid = str(b.razorpay_payment_id, 60), sig = str(b.razorpay_signature, 128);
         const order = parse(await cmd("HGET", "rk:orders", oid));
@@ -326,7 +329,7 @@ module.exports = async function handler(req, res) {
         await markPaid(order, pid);
         return send(res, 200, { ok: true, id: order.id, total: order.total });
       }
-      if (parts[1] === "status" && M === "POST") {
+      if (sub === "status" && M === "POST") {
         if (!(await limit(req, "pst", 40, 600))) return send(res, 429, { ok: false, error: "Too many checks" });
         const order = parse(await cmd("HGET", "rk:orders", str(b.id, 40)));
         if (!order || !order.payment) return send(res, 404, { ok: false, error: "Order not found" });
@@ -334,7 +337,7 @@ module.exports = async function handler(req, res) {
         if (!(o2.payment && o2.payment.paid)) o2 = await reconcile(o2).catch(() => o2);
         return send(res, 200, { ok: true, id: o2.id, total: o2.total, paid: !!(o2.payment && o2.payment.paid) });
       }
-      if (parts[1] === "webhook" && M === "POST") {
+      if (sub === "webhook" && M === "POST") {
         // Razorpay calls this after a payment. We never trust the body: we ask Razorpay's API directly.
         const ent = b.payload && b.payload.payment && b.payload.payment.entity;
         if (!ent || !/^pay_[A-Za-z0-9]+$/.test(ent.id || "")) return send(res, 200, { ok: true });
